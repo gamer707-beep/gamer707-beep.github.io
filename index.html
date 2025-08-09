@@ -1,1 +1,442 @@
-<h1>My Protfolio</h1>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cosmic Cow</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;700&display=swap');
+
+        :root {
+            --bg-color: #0b0f19;
+            --text-color: #e0f2fe;
+            --primary-color: #2563eb;
+            --accent-color: #fcd34d;
+        }
+
+        body {
+            font-family: 'Roboto Mono', monospace;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+            flex-direction: column;
+        }
+
+        .game-container {
+            position: relative;
+            width: 100%;
+            max-width: 900px;
+            height: auto;
+            aspect-ratio: 16 / 9;
+            box-shadow: 0 0 40px rgba(100, 100, 255, 0.2), 0 0 15px rgba(255, 255, 255, 0.1);
+            border-radius: 1.5rem;
+            border: 2px solid var(--primary-color);
+            overflow: hidden;
+            background-color: #1a202c;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+        }
+
+        .info-panel {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            padding: 1rem;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.6), rgba(0,0,0,0));
+            z-index: 10;
+        }
+
+        .message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 2rem 3rem;
+            background-color: rgba(26, 32, 44, 0.95);
+            border: 2px solid var(--primary-color);
+            border-radius: 1.5rem;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+            text-align: center;
+            z-index: 20;
+            max-width: 90%;
+        }
+
+        .message-box h2 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: var(--accent-color);
+            margin-bottom: 0.5rem;
+            text-shadow: 0 0 10px rgba(252, 211, 77, 0.5);
+        }
+
+        .message-box p {
+            font-size: 1.1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .button {
+            background-color: var(--primary-color);
+            color: var(--text-color);
+            padding: 0.75rem 2rem;
+            border-radius: 9999px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            cursor: pointer;
+            transition: all 0.2s ease-in-out;
+            border: none;
+        }
+
+        .button:hover {
+            background-color: #3b82f6;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(37, 99, 235, 0.4);
+        }
+
+        .cow-emoji {
+            font-size: 40px; /* Base size for cow */
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-blue-100 flex flex-col justify-center items-center min-h-screen p-4">
+    <div class="game-container flex flex-col items-center justify-center relative">
+        <canvas id="gameCanvas" class="rounded-2xl"></canvas>
+        <div id="infoPanel" class="info-panel">
+            <div id="scoreDisplay" class="text-xl font-bold">Score: 0</div>
+            <div id="levelDisplay" class="text-xl font-bold">Level: 1</div>
+        </div>
+        <div id="messageBox" class="message-box hidden">
+            <div id="messageTitle" class="text-amber-300"></div>
+            <p id="messageText" class="mt-2 text-lg"></p>
+            <button id="startButton" class="button">Start Game</button>
+        </div>
+    </div>
+
+    <script>
+        // --- Global Variables and Constants ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // UI elements
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const levelDisplay = document.getElementById('levelDisplay');
+        const messageBox = document.getElementById('messageBox');
+        const messageTitle = document.getElementById('messageTitle');
+        const messageText = document.getElementById('messageText');
+        const startButton = document.getElementById('startButton');
+
+        // Game state variables
+        let animationFrameId;
+        let gameState = 'start'; // 'start', 'playing', 'gameover', 'levelcomplete'
+
+        // Game objects
+        let cow = {};
+        let hayBales = [];
+        let asteroids = [];
+
+        // Game settings
+        let level = 1;
+        let score = 0;
+        const MOO_FORCE = 0.05;
+        const MAX_SPEED = 5;
+        const HAY_BALE_COUNT_START = 5;
+        const ASTEROID_COUNT_START = 3;
+        const ASTEROID_SPEED = 1;
+
+        // Sound effects
+        const mooSynth = new Tone.MembraneSynth().toDestination();
+        const collectSynth = new Tone.Synth({
+            oscillator: { type: "triangle" },
+            envelope: {
+                attack: 0.005,
+                decay: 0.1,
+                sustain: 0.1,
+                release: 0.1
+            }
+        }).toDestination();
+        const failSynth = new Tone.Synth({
+            oscillator: { type: "sawtooth" },
+            envelope: {
+                attack: 0.005,
+                decay: 0.1,
+                sustain: 0,
+                release: 0.2
+            }
+        }).toDestination();
+
+        // --- Helper Functions ---
+
+        // Function to create game objects
+        function createCow() {
+            cow = {
+                x: canvas.width / 2,
+                y: canvas.height / 2,
+                radius: 20,
+                vx: 0,
+                vy: 0,
+                mass: 10,
+                image: '🐄'
+            };
+        }
+
+        function createHayBales(count) {
+            hayBales = [];
+            for (let i = 0; i < count; i++) {
+                hayBales.push({
+                    x: Math.random() * (canvas.width - 40) + 20,
+                    y: Math.random() * (canvas.height - 40) + 20,
+                    radius: 15,
+                    image: '🌾'
+                });
+            }
+        }
+
+        function createAsteroids(count) {
+            asteroids = [];
+            for (let i = 0; i < count; i++) {
+                asteroids.push({
+                    x: Math.random() * (canvas.width - 40) + 20,
+                    y: Math.random() * (canvas.height - 40) + 20,
+                    radius: Math.random() * 20 + 20,
+                    vx: (Math.random() - 0.5) * ASTEROID_SPEED * level,
+                    vy: (Math.random() - 0.5) * ASTEROID_SPEED * level,
+                    image: '☄️'
+                });
+            }
+        }
+
+        // --- Game Logic ---
+
+        function initLevel() {
+            createCow();
+            createHayBales(HAY_BALE_COUNT_START + level - 1);
+            createAsteroids(ASTEROID_COUNT_START + Math.floor(level / 2));
+            updateUI();
+        }
+
+        function updateUI() {
+            scoreDisplay.textContent = `Score: ${score}`;
+            levelDisplay.textContent = `Level: ${level}`;
+        }
+
+        function update() {
+            // Update cow's position
+            cow.x += cow.vx;
+            cow.y += cow.vy;
+
+            // Apply friction
+            cow.vx *= 0.99;
+            cow.vy *= 0.99;
+
+            // Limit max speed
+            const speed = Math.sqrt(cow.vx * cow.vx + cow.vy * cow.vy);
+            if (speed > MAX_SPEED) {
+                cow.vx = (cow.vx / speed) * MAX_SPEED;
+                cow.vy = (cow.vy / speed) * MAX_SPEED;
+            }
+
+            // Boundary checking for cow
+            if (cow.x < cow.radius || cow.x > canvas.width - cow.radius) cow.vx *= -1;
+            if (cow.y < cow.radius || cow.y > canvas.height - cow.radius) cow.vy *= -1;
+
+            // Update asteroids' positions
+            asteroids.forEach(asteroid => {
+                asteroid.x += asteroid.vx;
+                asteroid.y += asteroid.vy;
+                if (asteroid.x < asteroid.radius || asteroid.x > canvas.width - asteroid.radius) asteroid.vx *= -1;
+                if (asteroid.y < asteroid.radius || asteroid.y > canvas.height - asteroid.radius) asteroid.vy *= -1;
+            });
+
+            // Collision detection
+            checkCollisions();
+            
+            // Check for level completion
+            if (hayBales.length === 0) {
+                gameState = 'levelcomplete';
+                level++;
+                showMessageBox('Level Complete!', 'Great mooing! Get ready for the next level.');
+            }
+        }
+
+        function checkCollisions() {
+            // Cow and Hay Bales collision
+            hayBales = hayBales.filter(hay => {
+                const dist = Math.hypot(cow.x - hay.x, cow.y - hay.y);
+                if (dist < cow.radius + hay.radius) {
+                    collectSynth.triggerAttackRelease('C4', '8n');
+                    score += 10;
+                    return false; // Remove the hay bale
+                }
+                return true;
+            });
+
+            // Cow and Asteroid collision
+            asteroids.forEach(asteroid => {
+                const dist = Math.hypot(cow.x - asteroid.x, cow.y - asteroid.y);
+                if (dist < cow.radius + asteroid.radius) {
+                    failSynth.triggerAttackRelease('C2', '8n');
+                    gameState = 'gameover';
+                    showMessageBox('Game Over!', `You were hit by an asteroid! Your score was ${score}.`);
+                }
+            });
+        }
+
+        // --- Rendering ---
+
+        function draw() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw game objects
+            drawHayBales();
+            drawAsteroids();
+            drawCow();
+        }
+
+        function drawCow() {
+            ctx.font = `${cow.radius * 2}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.save();
+            // Optional: Rotate cow based on velocity direction
+            const angle = Math.atan2(cow.vy, cow.vx);
+            ctx.translate(cow.x, cow.y);
+            ctx.rotate(angle);
+            ctx.fillText(cow.image, 0, 0);
+            ctx.restore();
+        }
+
+        function drawHayBales() {
+            hayBales.forEach(hay => {
+                ctx.font = `${hay.radius * 2}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(hay.image, hay.x, hay.y);
+            });
+        }
+
+        function drawAsteroids() {
+            asteroids.forEach(asteroid => {
+                ctx.font = `${asteroid.radius * 2}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(asteroid.image, asteroid.x, asteroid.y);
+            });
+        }
+
+        // --- Game Loop ---
+
+        function gameLoop() {
+            if (gameState === 'playing') {
+                update();
+                draw();
+            }
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        // --- UI and Event Handlers ---
+
+        function showMessageBox(title, text) {
+            messageTitle.textContent = title;
+            messageText.textContent = text;
+            messageBox.classList.remove('hidden');
+        }
+        
+        function hideMessageBox() {
+            messageBox.classList.add('hidden');
+        }
+
+        function startGame() {
+            level = 1;
+            score = 0;
+            hideMessageBox();
+            initLevel();
+            gameState = 'playing';
+            updateUI();
+            if (!animationFrameId) {
+                gameLoop();
+            }
+        }
+
+        function resizeCanvas() {
+            // Set the canvas size based on its container
+            const gameContainer = canvas.parentElement;
+            canvas.width = gameContainer.clientWidth;
+            canvas.height = gameContainer.clientHeight;
+            
+            if (gameState !== 'playing') {
+                 // Re-center the cow on resize if not playing
+                cow.x = canvas.width / 2;
+                cow.y = canvas.height / 2;
+                draw();
+            }
+        }
+
+        // Mouse/Touch events for the "Moo"
+        canvas.addEventListener('mousedown', (e) => handleMoo(e.clientX, e.clientY));
+        canvas.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            handleMoo(e.touches[0].clientX, e.touches[0].clientY);
+        });
+
+        function handleMoo(mouseX, mouseY) {
+            if (gameState !== 'playing') return;
+
+            // Get canvas coordinates from screen coordinates
+            const rect = canvas.getBoundingClientRect();
+            const canvasX = mouseX - rect.left;
+            const canvasY = mouseY - rect.top;
+
+            // Calculate direction vector for moo force
+            const dx = cow.x - canvasX;
+            const dy = cow.y - canvasY;
+            const distance = Math.hypot(dx, dy);
+
+            if (distance > 0) {
+                const forceX = (dx / distance) * MOO_FORCE;
+                const forceY = (dy / distance) * MOO_FORCE;
+                cow.vx += forceX * cow.mass;
+                cow.vy += forceY * cow.mass;
+            }
+
+            // Play moo sound
+            mooSynth.triggerAttackRelease('G2', '8n');
+        }
+
+        startButton.addEventListener('click', () => {
+            if (gameState === 'levelcomplete' || gameState === 'gameover') {
+                startGame();
+            } else if (gameState === 'start') {
+                startGame();
+            }
+        });
+
+        // Initial setup on window load
+        window.addEventListener('load', () => {
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+            showMessageBox('Cosmic Cow', 'Moo your way through space! Click or tap to propel your cow away from the cursor. Collect all the hay bales, but watch out for asteroids!');
+        });
+    </script>
+</body>
+</html>
